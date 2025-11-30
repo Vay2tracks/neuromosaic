@@ -1,0 +1,64 @@
+import React, { useEffect, useRef } from "react";
+import { motion } from "framer-motion";
+
+// Tile shapes
+const shapes = ["square", "rectangle", "triangle", "circle"];
+
+// Helper to get random float in range
+const randomFloat = (min, max) => Math.random() * (max - min) + min;
+
+// Helper to pick a random shape
+const randomShape = () => shapes[Math.floor(Math.random() * shapes.length)];
+
+export default function Mosaic({ tiles }) {
+  const containerRef = useRef();
+
+  // Randomly generate positions for tiles based on container size
+  const positionedTiles = tiles.map((tile, i) => {
+    const size = 20 + tile.confidence * 40; // size based on emotion intensity
+    const shape = randomShape();
+    const rotate = randomFloat(-15, 15); // subtle rotation
+    const top = randomFloat(0, 400); // adjust max height as needed
+    const left = randomFloat(0, 600); // adjust max width as needed
+
+    return { ...tile, size, shape, rotate, top, left, zIndex: i };
+  });
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative w-full max-w-4xl h-[450px] bg-gray-200 overflow-hidden rounded-lg shadow-lg border-4 border-gray-500"
+    >
+      {positionedTiles.map((tile, i) => {
+        // Determine border radius / clip-path for shapes
+        let shapeStyle = {};
+        if (tile.shape === "circle") shapeStyle.borderRadius = "50%";
+        if (tile.shape === "triangle")
+          shapeStyle.clipPath = "polygon(50% 0%, 0% 100%, 100% 100%)";
+        if (tile.shape === "rectangle") shapeStyle.borderRadius = "8px";
+
+        return (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, scale: 0.5 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.4, delay: i * 0.02 }}
+            style={{
+              backgroundColor: tile.color,
+              width: tile.size,
+              height: tile.size,
+              position: "absolute",
+              top: tile.top,
+              left: tile.left,
+              transform: `rotate(${tile.rotate}deg)`,
+              boxShadow: "2px 2px 6px rgba(0,0,0,0.3)", // subtle shading
+              border: "2px solid #f2f2f2", // grout effect
+              zIndex: tile.zIndex,
+              ...shapeStyle,
+            }}
+          ></motion.div>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,64 @@
+@keyframes rainbow-glow {
+  0% { text-shadow: 0 0 4px #ff0000, 0 0 8px #ff0000; }
+  16% { text-shadow: 0 0 4px #ff7f00, 0 0 8px #ff7f00; }
+  33% { text-shadow: 0 0 4px #ffff00, 0 0 8px #ffff00; }
+  50% { text-shadow: 0 0 4px #00ff00, 0 0 8px #00ff00; }
+  66% { text-shadow: 0 0 4px #0000ff, 0 0 8px #0000ff; }
+  83% { text-shadow: 0 0 4px #4b0082, 0 0 8px #4b0082; }
+  100% { text-shadow: 0 0 4px #8f00ff, 0 0 8px #8f00ff; }
+}
+
+.rainbow-glow {
+  animation: rainbow-glow 4s linear infinite;
+  font-size: 28px; /* elegant smaller size */
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+}
+.neon-btn {
+  background: #050708;
+  color: #00f0ff;
+  border: 1px solid rgba(0,240,255,0.18);
+  padding: 10px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  text-shadow: 0 0 8px rgba(0,240,255,0.08);
+  box-shadow:
+    0 0 8px #00eaff88,
+    0 0 16px #ff00ff44,
+    0 0 24px #ff880044,
+    0 4px 20px rgba(0,240,255,0.2);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.neon-btn:hover {
+  transform: translateY(-2px);
+  color: #000;
+  background: rgba(0,240,255,0.95);
+  box-shadow:
+    0 0 12px #00eaff88,
+    0 0 24px #ff00ff88,
+    0 0 36px #ff880088,
+    0 6px 28px rgba(0,240,255,0.35);
+}
+/* Subtle Neon Glow Around Canvas */
+.animated-canvas {
+  border-radius: 14px;
+
+  /* Gentle neon glow */
+  box-shadow:
+    0 0 8px rgba(0, 255, 255, 0.20),
+    0 0 16px rgba(0, 255, 255, 0.12),
+    0 0 24px rgba(0, 255, 255, 0.08);
+
+  transition: box-shadow 0.25s ease-in-out;
+}
+
+/* Slight boost on hover — not too much */
+.animated-canvas:hover {
+  box-shadow:
+    0 0 10px rgba(0, 255, 255, 0.28),
+    0 0 20px rgba(0, 255, 255, 0.18),
+    0 0 32px rgba(0, 255, 255, 0.12);
+}

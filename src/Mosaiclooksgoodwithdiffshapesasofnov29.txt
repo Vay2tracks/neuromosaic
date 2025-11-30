@@ -1,0 +1,263 @@
+// src/Mosaic.js
+import React, { useMemo, useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import * as flubber from "flubber";
+
+// Default canvas size
+const DEFAULT_WIDTH = 860;
+const DEFAULT_HEIGHT = 420;
+
+// Shapes: brain, star, heart
+const SHAPES = {
+  brain: `
+    M204 56
+    C166 56 120 86 96 122
+    C68 160 64 208 74 246
+    C46 266 36 299 36 328
+    C36 363 60 395 104 408
+    C110 410 118 412 126 412
+    C140 412 154 406 170 398
+    C176 420 198 434 224 434
+    C260 434 434 434 434 434
+    C476 434 494 418 506 398
+    C522 406 536 412 550 412
+    C558 412 566 410 572 408
+    C616 395 640 363 640 328
+    C640 299 630 266 602 246
+    C612 208 608 160 580 122
+    C556 86 510 56 472 56
+    C444 56 420 70 406 94
+    C396 114 364 120 342 106
+    C324 94 316 76 300 60
+    C276 40 236 32 204 56
+    Z
+  `,
+  star: `
+    M400 50 L430 180 L560 180 L450 260
+    L480 390 L400 310 L320 390 L350 260
+    L240 180 L370 180 Z
+  `,
+  heart: `
+    M400 360
+    C320 280 220 180 320 100
+    C360 60 400 80 400 120
+    C400 80 440 60 480 100
+    C580 180 480 280 400 360 Z
+  `,
+};
+
+// Simple seeded random
+function seededRandom(seedStr) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+    h >>>= 0;
+  }
+  h ^= h << 13;
+  h ^= h >>> 7;
+  h ^= h << 5;
+  return (h >>> 0) / 4294967296;
+}
+
+// Clamp helper
+function clamp(v, a, b) {
+  return Math.max(a, Math.min(b, v));
+}
+
+// Pick tile shape randomly
+function pickShape(seed) {
+  const r = seededRandom("shape:" + seed);
+  if (r < 0.25) return "circle";
+  if (r < 0.5) return "triangle";
+  if (r < 0.75) return "quad";
+  return "pentagon";
+}
+
+// Generate tiles inside current shape bounding box
+function placeTilesInShape(tiles, canvasW, canvasH) {
+  if (!tiles || tiles.length === 0) return [];
+
+  const placed = tiles.map((tile, idx) => {
+    const seed = tile.id || `${tile.emotion}-${idx}-${Math.round((tile.score ?? 0.5) * 100)}`;
+    const conf = clamp(tile.score ?? 0.5, 0, 1);
+    const base = Math.round(26 + conf * 52);
+
+    // fallback positions inside canvas
+    const x = Math.round(canvasW / 4 + seededRandom(seed + ":x") * (canvasW / 2));
+    const y = Math.round(canvasH / 4 + seededRandom(seed + ":y") * (canvasH / 2));
+    const rotation = (seededRandom("rot:" + seed) - 0.5) * 28;
+    const shape = pickShape(seed);
+
+    return {
+      ...tile,
+      x,
+      y,
+      width: base,
+      height: base,
+      rotation,
+      shape,
+      conf,
+      seed,
+    };
+  });
+
+  // Larger tiles behind
+  placed.sort((a, b) => (b.width + b.height) / 2 - (a.width + a.height) / 2);
+  return placed;
+}
+
+export default function Mosaic({ tiles = [], canvasWidth = DEFAULT_WIDTH, canvasHeight = DEFAULT_HEIGHT }) {
+  const [currentShape, setCurrentShape] = useState("brain");
+  const [shapePath, setShapePath] = useState(SHAPES[currentShape]);
+  const placed = useMemo(() => placeTilesInShape(tiles, canvasWidth, canvasHeight), [tiles, canvasWidth, canvasHeight]);
+
+  // Animate morph to a new random shape when tiles change
+  useEffect(() => {
+    const keys = Object.keys(SHAPES);
+    const next = keys[Math.floor(Math.random() * keys.length)];
+    const interpolator = flubber.interpolate(shapePath, SHAPES[next], { maxSegmentLength: 2 });
+
+    let t = 0;
+    const duration = 1000; // 1s
+    const interval = 16; // ~60fps
+    const steps = duration / interval;
+    const handle = setInterval(() => {
+      t++;
+      if (t >= steps) {
+        setShapePath(SHAPES[next]);
+        setCurrentShape(next);
+        clearInterval(handle);
+        return;
+      }
+      const progress = t / steps;
+      setShapePath(interpolator(progress));
+    }, interval);
+
+    return () => clearInterval(handle);
+  }, [tiles]);
+
+  const variants = {
+    hidden: (t) => ({
+      opacity: 0,
+      scale: 0.12,
+      x: (seededRandom("entryX:" + t.id) - 0.5) * (canvasWidth * 1.6) - (t.x ?? 0),
+      y: -120 - seededRandom("entryY:" + t.id) * 260 - (t.y ?? 0),
+      rotate: (t.rotation ?? 0) + (seededRandom("entryR:" + t.id) - 0.5) * 140,
+    }),
+    visible: (t) => ({
+      opacity: 1,
+      scale: 1,
+      x: 0,
+      y: 0,
+      rotate: t.rotation ?? 0,
+      transition: {
+        type: "spring",
+        stiffness: 420,
+        damping: 22,
+        mass: 0.6,
+        duration: 0.44,
+        delay: seededRandom("delay:" + t.id) * 0.28,
+      },
+    }),
+    exit: { opacity: 0, scale: 0.2, transition: { duration: 0.22 } },
+  };
+
+  const NEON_ID = "neo-glow-filter";
+
+  return (
+    <div style={{ width: canvasWidth + 36, display: "flex", justifyContent: "center" }}>
+      <div
+        id="mosaic-artwork"
+        style={{
+          width: canvasWidth + 36,
+          height: canvasHeight + 36,
+          padding: 12,
+          borderRadius: 14,
+          background: "linear-gradient(180deg,#060707,#0b0b0b)",
+          boxShadow: "0 38px 100px rgba(0,0,0,0.8), inset 0 3px 10px rgba(255,255,255,0.02)",
+          border: "10px solid rgba(10, 10, 12, 0.95)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          filter: "drop-shadow(0 18px 60px rgba(0,200,255,0.08))",
+        }}
+      >
+        <svg
+          id="mosaic-canvas"
+          width={canvasWidth}
+          height={canvasHeight}
+          viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+          style={{ display: "block", background: "#000", borderRadius: 8 }}
+        >
+          <defs>
+            <filter id={NEON_ID} x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="6" result="blur1" />
+              <feGaussianBlur stdDeviation="14" result="blur2" />
+              <feMerge>
+                <feMergeNode in="blur1" />
+                <feMergeNode in="blur2" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <clipPath id="shape-clip">
+              <path d={shapePath} />
+            </clipPath>
+          </defs>
+
+          <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="transparent" />
+
+          <g clipPath="url(#shape-clip)">
+            <AnimatePresence>
+              {placed.map((t) => {
+                const cx = t.x + t.width / 2;
+                const cy = t.y + t.height / 2;
+                const sides = t.shape === "triangle" ? 3 : t.shape === "quad" ? 4 : t.shape === "pentagon" ? 5 : 0;
+                const polyPoints = sides
+                  ? Array.from({ length: sides }, (_, s) => {
+                      const ang = (s / sides) * Math.PI * 2;
+                      const r = Math.min(t.width, t.height) * (0.38 + seededRandom(t.seed + ":p" + s) * 0.4);
+                      return `${cx + Math.cos(ang) * r},${cy + Math.sin(ang) * r}`;
+                    }).join(" ")
+                  : "";
+
+                return (
+                  <motion.g
+                    key={t.id}
+                    custom={t}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    variants={variants}
+                    style={{ transformOrigin: `${cx}px ${cy}px` }}
+                  >
+                    {t.shape === "circle" ? (
+                      <>
+                        <circle cx={cx} cy={cy} r={t.width / 2} fill={t.color} filter={`url(#${NEON_ID})`} />
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={t.width / 2 + 2}
+                          fill="none"
+                          stroke={t.color}
+                          strokeOpacity={0.14}
+                          strokeWidth={8}
+                          style={{ mixBlendMode: "screen" }}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <polygon points={polyPoints} fill={t.color} filter={`url(#${NEON_ID})`} />
+                        <polygon points={polyPoints} fill={t.color} opacity={0.14} style={{ mixBlendMode: "screen" }} />
+                      </>
+                    )}
+                  </motion.g>
+                );
+              })}
+            </AnimatePresence>
+          </g>
+        </svg>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,314 @@
+// src/Mosaic.js
+import React, { useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { emotionColors } from "./emotionColors";
+
+/* Pure Organic Mosaic (A1) - now with Animate++ and Glow Effects */
+
+function seededRandom(seedStr) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+    h >>>= 0;
+  }
+  h ^= h << 13;
+  h ^= h >>> 7;
+  h ^= h << 5;
+  return (h >>> 0) / 4294967296;
+}
+
+function clamp(v, a, b) {
+  return Math.max(a, Math.min(b, v));
+}
+
+function pickShape(seed) {
+  const r = seededRandom("shape:" + seed);
+  if (r < 0.16) return "circle";
+  if (r < 0.48) return "triangle";
+  if (r < 0.82) return "quad";
+  return "pentagon";
+}
+
+function makeIrregularPolygon(seed, sides = 4, wobble = 0.32) {
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = (i / sides) * Math.PI * 2;
+    const r = 0.6 + seededRandom(seed + ":r" + i) * wobble;
+    const x = 50 + Math.cos(angle) * r * 50;
+    const y = 50 + Math.sin(angle) * r * 50;
+    pts.push(`${x.toFixed(1)}% ${y.toFixed(1)}%`);
+  }
+  return `polygon(${pts.join(", ")})`;
+}
+
+function placeTilesOrganic(tiles, canvasW = 900, canvasH = 620) {
+  if (!tiles || tiles.length === 0) return [];
+  const placed = [];
+
+  function intersects(a, b, tolerance = 0.12) {
+    const ax2 = a.x + a.width;
+    const ay2 = a.y + a.height;
+    const bx2 = b.x + b.width;
+    const by2 = b.y + b.height;
+    const xOverlap = Math.max(0, Math.min(ax2, bx2) - Math.max(a.x, b.x));
+    const yOverlap = Math.max(0, Math.min(ay2, by2) - Math.max(a.y, b.y));
+    if (!xOverlap || !yOverlap) return false;
+    const overlapArea = xOverlap * yOverlap;
+    const minArea = Math.min(a.width * a.height, b.width * b.height);
+    return overlapArea / minArea > tolerance;
+  }
+
+  tiles.forEach((tile, idx) => {
+    const seed =
+      tile.id ||
+      `${tile.emotion}-${idx}-${Math.round(
+        (tile.score ?? tile.confidence ?? 0.5) * 100
+      )}`;
+
+    const conf = clamp(tile.score ?? tile.confidence ?? 0.5, 0, 1);
+
+    const base = Math.round(30 + conf * 56);
+    const shape = pickShape(seed);
+
+    const width = shape === "rectangle" ? base * 1.35 : base;
+    const height = base;
+
+    const px = seededRandom("px:" + seed);
+    const py = seededRandom("py:" + seed);
+
+    const x = Math.floor(px * (canvasW - width - 12));
+    const y = Math.floor(py * (canvasH - height - 12));
+
+    const rotation = (seededRandom("rot:" + seed) - 0.5) * 28;
+
+    placed.push({
+      ...tile,
+      id: seed,
+      x,
+      y,
+      width,
+      height,
+      rotation,
+      shape,
+      color: tile.color || emotionColors[tile.emotion] || "#bdbdbd",
+      conf,
+      seed,
+    });
+  });
+
+  // light collision resolution
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const b = placed[j];
+        if (!intersects(a, b)) continue;
+
+        const ax = a.x + a.width / 2;
+        const ay = a.y + a.height / 2;
+        const bx = b.x + b.width / 2;
+        const by = b.y + b.height / 2;
+
+        let dx = bx - ax;
+        let dy = by - ay;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        dx /= len;
+        dy /= len;
+
+        const move = 8 + pass * 2;
+
+        if (a.width * a.height < b.width * b.height) {
+          a.x = clamp(a.x - dx * move, 4, canvasW - a.width - 4);
+          a.y = clamp(a.y - dy * move, 4, canvasH - a.height - 4);
+        } else {
+          b.x = clamp(b.x + dx * move, 4, canvasW - b.width - 4);
+          b.y = clamp(b.y + dy * move, 4, canvasH - b.height - 4);
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+
+  placed.sort(
+    (A, B) => (B.width + B.height) / 2 - (A.width + A.height) / 2
+  );
+
+  return placed;
+}
+
+export default function Mosaic({
+  tiles = [],
+  canvasWidth = 900,
+  canvasHeight = 620,
+}) {
+  const placed = useMemo(
+    () => placeTilesOrganic(tiles, canvasWidth, canvasHeight),
+    [tiles, canvasWidth, canvasHeight]
+  );
+
+  /* 🔥 ANIMATE++ UPGRADE */
+  const variants = {
+    hidden: (t) => {
+      const ex = (seededRandom("ex:" + t.id) - 0.5) * canvasWidth * 1.8;
+      const ey = -300 - seededRandom("ey:" + t.id) * 400;
+
+      return {
+        opacity: 0,
+        scale: 0.1,
+        x: ex - t.x,
+        y: ey - t.y,
+        rotate: t.rotation + (seededRandom("er:" + t.id) - 0.5) * 140,
+      };
+    },
+
+    visible: (t) => ({
+      opacity: 1,
+      scale: 1,
+      x: 0,
+      y: 0,
+      rotate: t.rotation,
+      transition: {
+        type: "spring",
+        stiffness: 390,
+        damping: 20,
+        mass: 0.55,
+        duration: 0.42,
+        bounce: 0.36,
+        delay: seededRandom("delay:" + t.id) * 0.25,
+      },
+    }),
+
+    exit: { opacity: 0, scale: 0.2, transition: { duration: 0.25 } },
+  };
+
+  const grout = 3;
+
+  return (
+    <div
+      style={{
+        width: canvasWidth + 36,
+        display: "flex",
+        justifyContent: "center",
+      }}
+    >
+      <div
+        id="mosaic-artwork"
+        style={{
+          width: canvasWidth + 36,
+          height: canvasHeight + 36,
+          padding: 12,
+          borderRadius: 12,
+          background: "linear-gradient(180deg,#0a0a0a,#121212)",
+          boxShadow:
+            "0 30px 70px rgba(0,0,0,0.7), inset 0 2px 8px rgba(255,255,255,0.02)",
+          border: "8px solid #111",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <div
+          id="mosaic-canvas"
+          style={{
+            position: "relative",
+            width: canvasWidth,
+            height: canvasHeight,
+            borderRadius: 8,
+            background: "#000",
+            overflow: "hidden",
+            boxShadow: "inset 0 3px 8px rgba(255,255,255,0.02)",
+          }}
+        >
+          {/* soft highlight */}
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: -canvasWidth * 0.22,
+              top: -canvasHeight * 0.26,
+              width: canvasWidth * 1.6,
+              height: canvasHeight * 1.6,
+              background:
+                "radial-gradient(ellipse at 18% 16%, rgba(255,255,255,0.08), rgba(255,255,255,0.02) 12%, rgba(0,0,0,0) 36%)",
+              pointerEvents: "none",
+              mixBlendMode: "overlay",
+            }}
+          />
+
+          <AnimatePresence>
+            {placed.map((t, i) => {
+              const shapeStyle = (() => {
+                if (t.shape === "circle") return { borderRadius: "50%" };
+                const sides =
+                  t.shape === "triangle"
+                    ? 3
+                    : t.shape === "quad"
+                    ? 4
+                    : 5;
+                const poly = makeIrregularPolygon(
+                  t.seed + ":poly",
+                  sides,
+                  0.34
+                );
+                return { clipPath: poly, borderRadius: 6 };
+              })();
+
+              /* 🔥 GLOW EFFECTS (emotion-colored neon bloom) */
+              const glow = `
+                0 0 6px ${t.color}80,
+                0 0 12px ${t.color}60,
+                0 0 22px ${t.color}40
+              `;
+
+              const tileStyle = {
+                position: "absolute",
+                left: t.x,
+                top: t.y,
+                width: Math.max(8, t.width - grout),
+                height: Math.max(8, t.height - grout),
+                background: t.color,
+                border: "1px solid rgba(255,255,255,0.10)",
+                boxShadow: `
+                  ${glow},
+                  0 6px 22px rgba(0,0,0,0.65),
+                  inset 0 3px 8px rgba(255,255,255,0.04)
+                `,
+                transformOrigin: "center",
+                zIndex: 1000 + i,
+                ...shapeStyle,
+              };
+
+              return (
+                <motion.div
+                  aria-hidden
+                  key={t.id}
+                  custom={t}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  variants={variants}
+                  style={tileStyle}
+                />
+              );
+            })}
+          </AnimatePresence>
+
+          {/* vignette */}
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              background:
+                "radial-gradient(100% 70% at 50% 60%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.65) 100%)",
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

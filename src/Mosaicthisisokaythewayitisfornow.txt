@@ -1,0 +1,83 @@
+// App.js
+import React, { useState } from "react";
+import Mosaic from "./Mosaic";
+
+export default function App() {
+  const [tiles, setTiles] = useState([]);
+
+  const emotions = [
+    "joy", "fear", "anger", "surprise",
+    "love", "calm", "disgust", "sadness"
+  ];
+
+  // Example loader
+  const loadExample = () => {
+    const exampleTiles = Array.from({ length: 40 }).map(() => ({
+      emotion: emotions[Math.floor(Math.random() * emotions.length)]
+    }));
+    setTiles(exampleTiles);
+  };
+
+  // Add one tile
+  const addTile = () => {
+    const newTile = {
+      emotion: emotions[Math.floor(Math.random() * emotions.length)]
+    };
+    setTiles([...tiles, newTile]);
+  };
+
+  // Interpret button (placeholder)
+  const interpretMosaic = () => {
+    alert("Interpretation logic goes here");
+  };
+
+  return (
+    <div
+      style={{
+        background: "black",
+        minHeight: "100vh",
+        padding: "40px",
+        color: "white",
+        fontFamily: "Inter, sans-serif",
+        textAlign: "center",
+      }}
+    >
+      <h1 style={{
+        fontSize: "34px",
+        fontWeight: "700",
+        textShadow: "0 0 15px cyan"
+      }}>
+        Emotion Mosaic
+      </h1>
+
+      <div style={{ marginTop: "20px" }}>
+        <button className="cyber-btn" onClick={addTile}>Add to Mosaic</button>
+        <button className="cyber-btn" onClick={interpretMosaic}>Interpret Mosaic</button>
+        <button className="cyber-btn" onClick={loadExample}>Load Example</button>
+        <button className="cyber-btn" onClick={() => setTiles([])}>Clear Mosaic</button>
+      </div>
+
+      <style>{`
+        .cyber-btn {
+          background: #111;
+          border: 1px solid cyan;
+          color: cyan;
+          padding: 12px 22px;
+          margin: 10px;
+          border-radius: 10px;
+          cursor: pointer;
+          font-size: 15px;
+          transition: 0.3s;
+          text-shadow: 0 0 10px cyan;
+        }
+        .cyber-btn:hover {
+          background: cyan;
+          color: black;
+          box-shadow: 0 0 20px cyan;
+        }
+      `}</style>
+
+      <Mosaic tiles={tiles} />
+    </div>
+  );
+}

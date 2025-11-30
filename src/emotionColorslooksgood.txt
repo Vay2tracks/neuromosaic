@@ -1,0 +1,17 @@
+export const emotionColors = {
+  joy: "#FFD700",         // yellow
+  happy: "#FF69B4",   // pink
+  sad: "#6A5ACD",     // purple
+  anger: "#FF4500",       // red-orange
+  fear: "#1E90FF",        // blue
+  love: "#FF1493",        // deep pink
+  surprise: "#20B2AA",    // teal
+  neutral: "#A9A9A9",
+  anxious: "#9370DB",     // lavender purple
+  excited: "#FF8C00",
+  stressed: "#8B0000",
+  calm: "#00CED1",
+  relaxed: "#3CB371",
+  bored: "#708090",
+  content: "#7FFFD4",
+};

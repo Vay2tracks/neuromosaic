@@ -1,0 +1,245 @@
+// src/App.js
+import React, { useState } from "react";
+import Mosaic from "./Mosaic";
+import analyzeEmotion from "./emotionModel"; // your emotion analyzer
+import { emotionColors } from "./emotionColors";
+import { toPng } from "html-to-image";
+
+// local uploaded asset path (from your session)
+// developer note: transform path to URL is handled by the environment
+const logoUrl = "sandbox:/mnt/data/NeuroMosaic (2).png";
+
+export default function App() {
+  const [text, setText] = useState("");
+  const [tiles, setTiles] = useState([]);
+  const [interpretation, setInterpretation] = useState("");
+  const [message, setMessage] = useState("");
+
+  // 6 mixed-emotion example stories
+  const EXAMPLES = [
+    "I woke up excited and joyful, then felt anxious before a presentation. After talking to my friend I felt loved and calm, but later I was slightly sad when I lost my notes.",
+    "Walking home I felt peaceful and content, then a sudden surprise made me curious. I got angry for a moment about a missed call, then relaxed and grateful.",
+    "I was ecstatic about the result, then nervous during the interview. A kind message made me feel love and joy; the evening left me calm and reflective.",
+    "I felt frustrated and angry when plans changed, slightly anxious about deadlines, but a funny video made me laugh and feel joyful and relieved.",
+    "Today I was quietly sad in the morning, later surprised by a spontaneous trip which made me excited, and the night ended feeling calm and content.",
+    "I felt confident and happy in the morning, then worried and anxious in the afternoon; meeting an old friend filled me with love and surprise — I finished the day peaceful."
+  ];
+
+  function makeId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  async function handleAddToMosaic() {
+    setMessage("");
+    if (!text || !text.trim()) {
+      setMessage("Write a sentence or load an example first.");
+      return;
+    }
+
+    const result = await analyzeEmotion(text);
+    if (!result || result.length === 0) {
+      setMessage("No emotions detected. Try rephrasing.");
+      return;
+    }
+
+    const newTiles = result.map((r) => ({
+      id: makeId(),
+      emotion: r.label,
+      score: r.score ?? 0.5,
+      confidence: r.score ?? r.confidence ?? 0.5,
+      color: emotionColors[r.label] || "#bdbdbd",
+    }));
+
+    setTiles((prev) => [...prev, ...newTiles]);
+    setText("");
+    setInterpretation("");
+    setMessage("Tiles added to mosaic.");
+  }
+
+  function handleInterpret() {
+    setMessage("");
+    if (!tiles || tiles.length === 0) {
+      setMessage("No tiles to interpret — add a story or load an example.");
+      setInterpretation("");
+      return;
+    }
+
+    // compute counts and dominant emotion
+    const counts = {};
+    tiles.forEach((t) => (counts[t.emotion] = (counts[t.emotion] || 0) + 1));
+    let dominant = null;
+    let max = 0;
+    Object.entries(counts).forEach(([k, v]) => {
+      if (v > max) {
+        max = v;
+        dominant = k;
+      }
+    });
+    const domTiles = tiles.filter((t) => t.emotion === dominant);
+    const avgIntensity = domTiles.length
+      ? Math.round((domTiles.reduce((s, t) => s + (t.score || 0), 0) / domTiles.length) * 100)
+      : 0;
+    const palette = Object.entries(counts).map(([e, c]) => `${e} (${c})`).join(", ");
+    // simple narrative: order of first seen emotion in tiles
+    const seen = [];
+    tiles.forEach((t) => { if (!seen.includes(t.emotion)) seen.push(t.emotion); });
+
+    const interp = `Mosaic interpreted — export when ready.\n\n` +
+      `Psychologically, the piece is dominated by ${dominant} (${domTiles.length} tiles) with an average intensity of ${avgIntensity}%.\n\n` +
+      `Artistically, the work arranges clusters of ${palette}. The glossy highlights and neon glow create depth and contrast.\n\n` +
+      `Narrative arc: ${seen.join(" → ")}.`;
+
+    setInterpretation(interp);
+  }
+
+  function handleLoadExample() {
+    const idx = Math.floor(Math.random() * EXAMPLES.length);
+    setText(EXAMPLES[idx]);
+    setMessage(`Loaded example #${idx + 1}`);
+  }
+
+  function handleClear() {
+    setTiles([]);
+    setInterpretation("");
+    setMessage("Mosaic cleared.");
+  }
+
+  function handleExport() {
+    const node = document.getElementById("mosaic-artwork");
+    if (!node) {
+      setMessage("Cannot find the mosaic artwork to export.");
+      return;
+    }
+    toPng(node, { cacheBust: true })
+      .then((dataUrl) => {
+        const link = document.createElement("a");
+        link.download = "NeuroMosaic.png";
+        link.href = dataUrl;
+        link.click();
+      })
+      .catch((err) => {
+        console.error("Export failed:", err);
+        setMessage("Export failed — see console.");
+      });
+  }
+
+  return (
+    <div style={{ background: "black", minHeight: "100vh", padding: 28, color: "white", fontFamily: "Inter, system-ui, sans-serif" }}>
+      {/* Header + Logo */}
+<div style={{ textAlign: "center", marginBottom: 16 }}>
+  <h1 style={{
+    fontSize: 42,
+    margin: 0,
+    letterSpacing: "1.5px",
+    fontWeight: 700,
+    textShadow: "0 0 20px #00f2ff88, 0 0 35px #00f2ff55"
+  }}>
+    NeuroMosaic
+  </h1>
+</div>
+
+      {/* Story box */}
+      <div style={{ display: "flex", justifyContent: "center" }}>
+        <textarea
+          rows={4}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Write your story or feelings..."
+          style={{
+            width: "min(880px, 96%)",
+            padding: 14,
+            borderRadius: 10,
+            background: "#0f1720",
+            color: "white",
+            border: "1px solid rgba(255,255,255,0.06)",
+            resize: "vertical",
+            boxShadow: "inset 0 2px 10px rgba(255,255,255,0.02)"
+          }}
+        />
+      </div>
+
+      {/* Buttons */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 12, marginTop: 12 }}>
+        <button onClick={handleAddToMosaic} className="cyber-btn">Add to Mosaic</button>
+        <button onClick={handleInterpret} className="cyber-btn">Interpret Mosaic</button>
+        <button onClick={handleLoadExample} className="cyber-btn">Load Example</button>
+        <button onClick={handleClear} className="cyber-btn" style={{ background: "#3b0b0b", borderColor: "#ff6b6b" }}>Clear Mosaic</button>
+        <button onClick={handleExport} className="cyber-btn" style={{ background: "#064e3b", borderColor: "#22c55e" }}>Export PNG</button>
+      </div>
+
+      {/* Legend (horizontal) */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+        {Object.entries(emotionColors).map(([emotion, color]) => (
+          <div key={emotion} style={{
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "6px 12px",
+  borderRadius: 999,
+  background: "rgba(0,0,0,0.55)",
+  border: `1px solid ${color}55`,
+  boxShadow: `
+    0 0 10px ${color}55,
+    inset 0 0 12px rgba(255,255,255,0.05)
+  `
+}}>
+
+            <div style={{
+  width: 14,
+  height: 14,
+  borderRadius: 6,
+  background: color,
+  boxShadow: `
+    0 0 10px ${color}aa,
+    0 0 20px ${color}66
+  `
+}} />
+
+            <div style={{ color: "white", fontSize: 13, textTransform: "capitalize" }}>{emotion}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Canvas */}
+      <div style={{ display: "flex", justifyContent: "center", marginTop: 18 }}>
+        <Mosaic tiles={tiles} />
+      </div>
+
+      {/* Interpretation box */}
+      <div style={{ maxWidth: 880, margin: "20px auto 0", background: "#0b1220", padding: 12, borderRadius: 10, color: "#e6eef8", whiteSpace: "pre-wrap" }}>
+        {message && <div style={{ color: "#FFD966", marginBottom: 8 }}>{message}</div>}
+        {interpretation || "Add or interpret a story to see the analysis here."}
+      </div>
+
+<style>{`
+  .cyber-btn {
+    background: rgba(0, 0, 0, 0.6);
+    border: 1px solid #00eaff;
+    color: #00eaff;
+    padding: 10px 18px;
+    border-radius: 12px;
+    cursor: pointer;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    transition: 0.25s ease;
+    box-shadow:
+      0 0 8px #00eaff55,
+      inset 0 0 10px rgba(0,255,255,0.12);
+  }
+
+  .cyber-btn:hover {
+    transform: translateY(-3px) scale(1.05);
+    box-shadow:
+      0 0 14px #00eaffaa,
+      0 0 28px #00eaff44,
+      inset 0 0 14px rgba(0,255,255,0.22);
+  }
+
+  .cyber-btn:active {
+    transform: scale(0.96);
+  }
+`}</style>
+
+    </div>
+  );
+}

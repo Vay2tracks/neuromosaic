@@ -1,0 +1,351 @@
+// src/Mosaic.js
+import React, { useEffect, useRef } from "react";
+import * as d3 from "d3";
+
+/**
+ * Corrected Mosaic.js
+ *
+ * Fixes applied:
+ * - Shapes are drawn inside a <g> group positioned by translate(x,y). This keeps shapes
+ *   centered and makes animations (fly-in + rotation) stable and never placing tiles outside canvas.
+ * - Final positions are clamped to canvas bounds using tile size so nothing falls out of the frame.
+ * - Neon glow implemented with SVG <filter> per tile (colored) — works for clipped polygons, rects, circles.
+ * - Hover bloom toggles between two filter strengths (small and large) so all shapes glow equally.
+ * - Shapes (circle, square, diamond, triangle) draw at local coords (center = 0,0) so drop-shadow / filter applies evenly.
+ * - Removed extra static cyan drop-shadow that caused inconsistent colors; glow color is now derived from the tile color.
+ * - Sizes randomized but consistent; start positions are off-screen and animate into the clamped final position with easing.
+ * - Legend removed from SVG (assumed to be handled in the parent UI).
+ * - Keeps existing API: <Mosaic tiles=[{emotion,...}] canvasWidth canvasHeight />
+ *
+ * Notes:
+ * - This file uses d3 for DOM building/animations. No external CSS required.
+ * - If you want to tune glow intensity / blur / timing, change the constants near the top.
+ */
+
+const emotionColors = {
+  joy: "#FFD700",
+  happy: "#FF69B4",
+  sad: "#6A5ACD",
+  anger: "#FF4500",
+  anxious: "#9370DB",
+  fear: "#1E90FF",
+  love: "#FF1493",
+  surprise: "#20B2AA",
+  calm: "#00CED1",
+  content: "#3CB371",
+  neutral: "#A9A9A9",
+  excited: "#FF8C00",
+  stressed: "#8B0000",
+  relaxed: "#7FFFD4",
+  bored: "#708090"
+};
+
+const shapes = ["circle", "square", "diamond", "triangle"];
+
+// Slightly boost color to make glow pop (returns e.g. "rgb(r,g,b)")
+function brighten(hex, amt = 36) {
+  try {
+    const c = d3.color(hex);
+    const r = Math.min(255, (c.r || 0) + amt);
+    const g = Math.min(255, (c.g || 0) + amt);
+    const b = Math.min(255, (c.b || 0) + amt);
+    return `rgb(${r}, ${g}, ${b})`;
+  } catch {
+    return hex;
+  }
+}
+
+const PAD = 12; // safe padding inside canvas so tiles don't hug edges
+const BASE_SIZE = { min: 24, max: 64 }; // tile sizes
+const FLY_IN_DELAY = 80; // ms between tile starts
+const FLY_IN_DURATION = 900; // ms duration for fly-in
+
+const Mosaic = ({ tiles = [], canvasWidth = 860, canvasHeight = 420 }) => {
+  const ref = useRef();
+
+  useEffect(() => {
+    const svg = d3.select(ref.current);
+    svg.selectAll("*").remove();
+
+    const width = canvasWidth;
+    const height = canvasHeight;
+
+    // Canvas background + subtle glowing frame using CSS on svg container
+    svg
+      .attr("width", width)
+      .attr("height", height)
+      .style("background", "#000")
+      .style("border-radius", "12px")
+      .style("display", "block")
+      .style("box-shadow", "0 0 40px rgba(0,200,255,0.08)");
+
+    // defs for filters will be created per tile so we can vary colors and hover states
+    const defs = svg.append("defs");
+
+    // root group
+    const root = svg.append("g");
+
+    // Helper to create two filters (small glow and large glow) for a tile id
+    function createGlowFilters(id, color) {
+      // small
+      const fSmall = defs
+        .append("filter")
+        .attr("id", `glow-small-${id}`)
+        .attr("filterUnits", "userSpaceOnUse");
+      // color the blur
+      fSmall
+        .append("feGaussianBlur")
+        .attr("in", "SourceGraphic")
+        .attr("stdDeviation", 6)
+        .attr("result", "blur");
+      // colorize blur by flooding and compositing
+      fSmall
+        .append("feFlood")
+        .attr("flood-color", color)
+        .attr("flood-opacity", 0.85)
+        .attr("result", "flood");
+      fSmall
+        .append("feComposite")
+        .attr("in", "flood")
+        .attr("in2", "blur")
+        .attr("operator", "in")
+        .attr("result", "colblur");
+      const mergeSmall = fSmall.append("feMerge");
+      mergeSmall.append("feMergeNode").attr("in", "colblur");
+      mergeSmall.append("feMergeNode").attr("in", "SourceGraphic");
+
+      // large
+      const fLarge = defs
+        .append("filter")
+        .attr("id", `glow-large-${id}`)
+        .attr("filterUnits", "userSpaceOnUse");
+      fLarge
+        .append("feGaussianBlur")
+        .attr("in", "SourceGraphic")
+        .attr("stdDeviation", 14)
+        .attr("result", "blur");
+      fLarge
+        .append("feFlood")
+        .attr("flood-color", color)
+        .attr("flood-opacity", 0.85)
+        .attr("result", "flood");
+      fLarge
+        .append("feComposite")
+        .attr("in", "flood")
+        .attr("in2", "blur")
+        .attr("operator", "in")
+        .attr("result", "colblur");
+      const mergeLarge = fLarge.append("feMerge");
+      mergeLarge.append("feMergeNode").attr("in", "colblur");
+      mergeLarge.append("feMergeNode").attr("in", "SourceGraphic");
+
+      return { small: `url(#glow-small-${id})`, large: `url(#glow-large-${id})` };
+    }
+
+    // Render tiles using groups to center shapes at (0,0)
+    tiles.forEach((tile, index) => {
+      const emotion = tile.emotion || "neutral";
+      const baseColor = emotionColors[emotion] || "#FFFFFF";
+      const glowColor = brighten(baseColor, 36);
+      const id = `t${index}-${Math.abs(hashString(tile.id || `${emotion}-${index}`))}`;
+
+      // create filters for this tile
+      const filters = createGlowFilters(id, glowColor);
+
+      // size randomized with slight dependence on score if present
+      const score = Math.max(0, Math.min(1, tile.score ?? tile.confidence ?? Math.random()));
+      const size = Math.round(
+        BASE_SIZE.min + (BASE_SIZE.max - BASE_SIZE.min) * (0.35 + 0.65 * score) * (0.85 + Math.random() * 0.3)
+      );
+
+      // final destination (clamped to keep shape fully inside canvas)
+      const half = Math.max(size / 2, 6);
+      const xFinal = clamp(PAD + Math.random() * (width - PAD * 2 - size) + half, PAD + half, width - PAD - half);
+      const yFinal = clamp(PAD + Math.random() * (height - PAD * 2 - size) + half, PAD + half, height - PAD - half);
+
+      // start off-canvas (centered jitter)
+      const startX = width / 2 + (Math.random() * 600 - 300);
+      const startY = height + 140 + Math.random() * 200;
+
+      // rotation target
+      const rotateDeg = Math.random() * 90 - 45;
+
+      // create a group at start position
+      const g = root
+        .append("g")
+        .attr("transform", `translate(${startX}, ${startY}) rotate(0)`)
+        .style("cursor", "default")
+        .attr("opacity", 0)
+        .attr("data-tile-id", id);
+
+      // draw centered shape at 0,0
+      const shapeType = shapes[Math.floor(Math.random() * shapes.length)];
+
+      if (shapeType === "circle") {
+        g.append("circle")
+          .attr("r", size / 2)
+          .attr("cx", 0)
+          .attr("cy", 0)
+          .attr("fill", baseColor)
+          .attr("stroke", "rgba(255,255,255,0.06)")
+          .attr("stroke-width", 1)
+          .attr("filter", filters.small);
+      } else if (shapeType === "square") {
+        g.append("rect")
+          .attr("x", -size / 2)
+          .attr("y", -size / 2)
+          .attr("width", size)
+          .attr("height", size)
+          .attr("rx", Math.max(4, size * 0.08))
+          .attr("fill", baseColor)
+          .attr("stroke", "rgba(255,255,255,0.06)")
+          .attr("stroke-width", 1)
+          .attr("filter", filters.small);
+      } else if (shapeType === "diamond") {
+        const h = size / 2;
+        g.append("polygon")
+          .attr(
+            "points",
+            `${0},${-h} ${h},0 ${0},${h} ${-h},0`
+          )
+          .attr("fill", baseColor)
+          .attr("stroke", "rgba(255,255,255,0.06)")
+          .attr("stroke-width", 1)
+          .attr("filter", filters.small);
+      } else {
+        // triangle (pointing up)
+        const h = size;
+        g.append("polygon")
+          .attr(
+            "points",
+            `${0},${-h / 2} ${h / 2},${h / 2} ${-h / 2},${h / 2}`
+          )
+          .attr("fill", baseColor)
+          .attr("stroke", "rgba(255,255,255,0.06)")
+          .attr("stroke-width", 1)
+          .attr("filter", filters.small);
+      }
+
+      // animate group: fade-in + translate to final + rotate with easing
+      g.transition()
+        .delay(index * FLY_IN_DELAY)
+        .duration(FLY_IN_DURATION)
+        .ease(d3.easeBackOut)
+        .attr("opacity", 1)
+        .attrTween("transform", function () {
+          // starting transform values
+          const sx = startX;
+          const sy = startY;
+          const sr = 0;
+          // target values
+          const tx = xFinal;
+          const ty = yFinal;
+          const tr = rotateDeg;
+          return function (t) {
+            const ix = sx + (tx - sx) * t;
+            const iy = sy + (ty - sy) * t;
+            const ir = sr + (tr - sr) * easeOutBack(t);
+            return `translate(${ix}, ${iy}) rotate(${ir})`;
+          };
+        });
+
+      // hover: switch filter to larger glow and slightly scale
+      g.on("mouseover", function () {
+        d3.select(this)
+          .raise()
+          .transition()
+          .duration(160)
+          .attr("transform", function () {
+            // read current transform to append slight extra scale via rotate (preserve translate & rotate)
+            const cur = d3.select(this).attr("transform") || "";
+            return cur; // keep transform, scale via style transform (SVG doesn't support easy scale in attr here)
+          })
+          .selectAll("[filter]")
+          .attr("filter", filters.large);
+
+        d3.select(this)
+          .transition()
+          .duration(160)
+          .attrTween("transform", function () {
+            // subtle pop: small overshoot then back to original (we'll scale via translate trick)
+            const curTransform = this.getAttribute("transform") || `translate(${xFinal}, ${yFinal}) rotate(${rotateDeg})`;
+            // don't change translate/rotate here — instead apply quick scale by manipulating a nested group would be necessary.
+            // Simpler: slightly translate toward viewer by very small translateZ not possible in SVG; so do a tiny translateY lift
+            const parsed = parseTranslateRotate(curTransform);
+            const sx = parsed.tx;
+            const sy = parsed.ty;
+            const sr = parsed.rot;
+            const lift = -6; // px upward on hover
+            return function (t) {
+              const tt = t < 0.5 ? (t / 0.5) : (1 - (t - 0.5) / 0.5); // ease in/out for pop
+              const iy = sy + lift * tt;
+              return `translate(${sx}, ${iy}) rotate(${sr})`;
+            };
+          });
+      });
+
+      g.on("mouseout", function () {
+        // restore small filter and original position
+        d3.select(this)
+          .transition()
+          .duration(160)
+          .selectAll("[filter]")
+          .attr("filter", filters.small);
+
+        // animate back to exact target transform (no lift)
+        d3.select(this)
+          .transition()
+          .duration(180)
+          .attrTween("transform", function () {
+            const parsed = parseTranslateRotate(d3.select(this).attr("transform") || `translate(${xFinal}, ${yFinal}) rotate(${rotateDeg})`);
+            const sx = parsed.tx;
+            const sy = parsed.ty;
+            const sr = parsed.rot;
+            // animate to exact xFinal,yFinal (in case hover moved it)
+            return function (t) {
+              const ix = sx + (xFinal - sx) * t;
+              const iy = sy + (yFinal - sy) * t;
+              const ir = sr + (rotateDeg - sr) * t;
+              return `translate(${ix}, ${iy}) rotate(${ir})`;
+            };
+          });
+      });
+    });
+
+    // ---- helpers ----
+    function clamp(v, a, b) {
+      return Math.max(a, Math.min(b, v));
+    }
+
+    function hashString(s) {
+      // simple deterministic hash for ids
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return h >>> 0;
+    }
+
+    // parse transform="translate(x, y) rotate(r)" into {tx,ty,rot}
+    function parseTranslateRotate(str) {
+      const translateMatch = /translate\(\s*([-\d.]+)[ ,]+([-\d.]+)\s*\)/.exec(str);
+      const rotateMatch = /rotate\(\s*([-\d.]+)\s*\)/.exec(str);
+      const tx = translateMatch ? parseFloat(translateMatch[1]) : 0;
+      const ty = translateMatch ? parseFloat(translateMatch[2]) : 0;
+      const rot = rotateMatch ? parseFloat(rotateMatch[1]) : 0;
+      return { tx, ty, rot };
+    }
+
+    // nicer back easing for rotation overshoot used in tween
+    function easeOutBack(t) {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+  }, [tiles, canvasWidth, canvasHeight]);
+
+  return <svg ref={ref} width={canvasWidth} height={canvasHeight} style={{ marginTop: 20 }} />;
+};
+
+export default Mosaic;

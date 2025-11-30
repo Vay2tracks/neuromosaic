@@ -1,0 +1,177 @@
+// Mosaic.js
+import React, { useEffect, useRef } from "react";
+import * as d3 from "d3";
+
+const emotionColors = {
+  joy: "#FFD700",
+  happy: "#FF69B4",
+  sad: "#6A5ACD",
+  anger: "#FF4500",
+  anxious: "#9370DB",
+  fear: "#1E90FF",
+  love: "#FF1493",
+  surprise: "#20B2AA",
+  calm: "#00CED1",
+  content: "#3CB371",
+  neutral: "#A9A9A9",
+  excited: "#FF8C00",
+  stressed: "#8B0000",
+  relaxed: "#7FFFD4",
+  bored: "#708090"
+};
+
+const shapes = ["circle", "square", "diamond", "triangle"];
+
+// Convert tile color → normalized glow color
+function normalizeGlow(hex) {
+  try {
+    const c = d3.color(hex);
+    c.opacity = 1;
+    c.r = Math.min(255, c.r + 40);
+    c.g = Math.min(255, c.g + 40);
+    c.b = Math.min(255, c.b + 40);
+    return c.formatRgb();
+  } catch {
+    return hex;
+  }
+}
+
+const Mosaic = ({ tiles, canvasWidth = 860, canvasHeight = 420 }) => {
+  const ref = useRef();
+
+  useEffect(() => {
+    const svg = d3.select(ref.current);
+    svg.selectAll("*").remove();
+
+    const width = canvasWidth;
+    const height = canvasHeight;
+
+    // Canvas frame glow
+    svg.attr("style", `
+      background: #000;
+      border-radius: 18px;
+      box-shadow: 0 0 35px rgba(0,255,255,0.45);
+    `);
+
+    const g = svg.append("g");
+
+    // -------------------------------------------------
+    // TILE RENDERER
+    // -------------------------------------------------
+    tiles.forEach((tile, index) => {
+      const baseColor = emotionColors[tile.emotion] || "#fff";
+      const glowColor = normalizeGlow(baseColor);
+
+      const size = 26 + Math.random() * 16;
+
+      // start outside canvas, animate in
+      const xFinal = Math.random() * (width - 80) + 40;
+      const yFinal = Math.random() * (height - 80) + 40;
+
+      const startX = width / 2 + (Math.random() * 400 - 200);
+      const startY = height + 200;
+
+      const shapeType = shapes[Math.floor(Math.random() * shapes.length)];
+      let element;
+
+      // -----------------------------------------
+      // SHAPES
+      // -----------------------------------------
+      if (shapeType === "circle") {
+        element = g.append("circle")
+          .attr("r", size / 2)
+          .attr("cx", startX)
+          .attr("cy", startY);
+      }
+
+      if (shapeType === "square") {
+        element = g.append("rect")
+          .attr("width", size)
+          .attr("height", size)
+          .attr("x", startX - size / 2)
+          .attr("y", startY - size / 2)
+          .attr("rx", 6);
+      }
+
+      if (shapeType === "diamond") {
+        const h = size / 2;
+        element = g.append("polygon")
+          .attr("points", `
+            ${startX},${startY - h}
+            ${startX + h},${startY}
+            ${startX},${startY + h}
+            ${startX - h},${startY}
+          `);
+      }
+
+      if (shapeType === "triangle") {
+        const h = size;
+        element = g.append("polygon")
+          .attr("points", `
+            ${startX},${startY - h / 2}
+            ${startX + h / 2},${startY + h / 2}
+            ${startX - h / 2},${startY + h / 2}
+          `);
+      }
+
+      // -----------------------------------------
+      // UNIFIED GLOW (consistent for all shapes)
+      // -----------------------------------------
+      element
+        .attr("fill", baseColor)
+        .style("filter", `
+            drop-shadow(0px 0px 6px ${glowColor})
+            drop-shadow(0px 0px 14px rgba(0,255,255,0.55))
+        `)
+        .attr("opacity", 0)
+        .transition()
+        .delay(index * 85)
+        .duration(900)
+        .ease(d3.easeBackOut)
+        .attr("opacity", 1)
+        .attr(
+          "transform",
+          `translate(${xFinal - startX}, ${yFinal - startY}) rotate(${Math.random() * 90 - 45})`
+        );
+
+      // -----------------------------------------
+      // HOVER BLOOM
+      // -----------------------------------------
+      element.on("mouseover", function () {
+        d3.select(this)
+          .transition()
+          .duration(150)
+          .style("filter", `
+              drop-shadow(0px 0px 12px ${glowColor})
+              drop-shadow(0px 0px 28px rgba(0,255,255,0.9))
+          `);
+      });
+
+      element.on("mouseout", function () {
+        d3.select(this)
+          .transition()
+          .duration(150)
+          .style("filter", `
+              drop-shadow(0px 0px 6px ${glowColor})
+              drop-shadow(0px 0px 14px rgba(0,255,255,0.55))
+          `);
+      });
+    });
+
+    // -------------------------------
+    // REMOVED LEGEND (moved to UI)
+    // -------------------------------
+
+  }, [tiles, canvasWidth, canvasHeight]);
+
+  return (
+    <svg
+      ref={ref}
+      width={canvasWidth}
+      height={canvasHeight}
+      style={{ marginTop: "20px" }}
+    ></svg>
+  );
+};
+
+export default Mosaic;

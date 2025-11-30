@@ -1,0 +1,47 @@
+import React from "react";
+
+// Helper to create CSS gradient from multiple colors & confidences
+function createGradient(tile) {
+  if (!tile.colors || tile.colors.length === 0) return tile.color;
+
+  if (tile.colors.length === 1) return tile.colors[0].color;
+
+  // Create gradient stops proportional to confidence
+  const stops = tile.colors
+    .map(
+      (c, i) =>
+        `${c.color} ${(i === 0 ? 0 : tile.colors.slice(0, i).reduce((acc, cur) => acc + cur.confidence, 0) * 100).toFixed(0)}%`
+    )
+    .join(", ");
+
+  return `linear-gradient(135deg, ${stops})`;
+}
+
+export default function Mosaic({ tiles }) {
+  return (
+    <div className="flex flex-wrap gap-1 max-w-3xl p-4 bg-gray-900 rounded-lg">
+      {tiles.map((tile, i) => {
+        const base = 22;
+        const size = base + tile.confidence * 38; // 22–60px
+
+        const randomBorder = () => Math.floor(Math.random() * 40) + "%";
+
+        return (
+          <div
+            key={i}
+            style={{
+              width: size,
+              height: size,
+              background: createGradient(tile),
+              borderRadius: `${randomBorder()} ${randomBorder()} ${randomBorder()} ${randomBorder()}`,
+              boxShadow: "inset 0 0 4px rgba(0,0,0,0.4)",
+              filter: "brightness(1.05)",
+              backgroundBlendMode: "overlay",
+            }}
+            className="border border-gray-800"
+          ></div>
+        );
+      })}
+    </div>
+  );
+}

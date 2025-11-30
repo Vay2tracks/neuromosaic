@@ -1,0 +1,114 @@
+import React, { useState, useEffect } from "react";
+
+const shapes = ["square", "rectangle", "circle", "triangle"];
+
+export default function Mosaic({ tiles }) {
+  const containerWidth = 800;
+  const containerHeight = 400;
+  const [placedTiles, setPlacedTiles] = useState([]);
+
+  useEffect(() => {
+    const newTiles = [];
+    const grid = [];
+
+    tiles.forEach((tile, index) => {
+      let attempts = 0;
+      let placed = false;
+
+      while (!placed && attempts < 50) {
+        const sizeBase = 20;
+        const sizeVariation = tile.confidence * 50;
+        const width = sizeBase + sizeVariation + Math.random() * 10;
+        const height = sizeBase + sizeVariation * (0.8 + Math.random() * 0.4);
+
+        const x = Math.random() * (containerWidth - width);
+        const y = Math.random() * (containerHeight - height);
+
+        const overlaps = grid.some(
+          (t) =>
+            x < t.x + t.width &&
+            x + width > t.x &&
+            y < t.y + t.height &&
+            y + height > t.y
+        );
+
+        if (!overlaps) {
+          grid.push({ x, y, width, height });
+          const shape = shapes[Math.floor(Math.random() * shapes.length)];
+          newTiles.push({
+            ...tile,
+            x,
+            y,
+            width,
+            height,
+            rotation: Math.random() * 30 - 15,
+            delay: index * 100,
+            shape,
+            id: Math.random().toString(36).substr(2, 9),
+          });
+          placed = true;
+        } else {
+          attempts++;
+        }
+      }
+    });
+
+    setPlacedTiles(newTiles);
+  }, [tiles]);
+
+  return (
+    <div
+      className="relative w-full max-w-4xl min-h-[400px] bg-gray-900 p-4"
+      style={{ position: "relative" }}
+    >
+      {placedTiles.map((tile) => {
+        const texture = `repeating-linear-gradient(
+          45deg,
+          rgba(255,255,255,0.05),
+          rgba(255,255,255,0.05) 1px,
+          transparent 1px,
+          transparent 4px
+        )`;
+
+        let clipPath = "none";
+        if (tile.shape === "circle") clipPath = "circle(50%)";
+        if (tile.shape === "triangle")
+          clipPath = "polygon(50% 0%, 0% 100%, 100% 100%)";
+        if (tile.shape === "rectangle")
+          clipPath = "inset(0 0 0 0 round 8%)";
+
+        return (
+          <div
+            key={tile.id}
+            style={{
+              position: "absolute",
+              left: tile.x,
+              top: tile.y,
+              width: tile.width,
+              height: tile.height,
+              backgroundColor: tile.color,
+              backgroundImage: texture,
+              transform: `rotate(${tile.rotation}deg) scale(0)`,
+              transformOrigin: "center",
+              boxShadow: "0 2px 5px rgba(0,0,0,0.5)",
+              border: "1px solid #bbb",
+              borderRadius: tile.shape === "circle" ? "50%" : "2px",
+              clipPath,
+              animation: `tileGrow 0.6s forwards`,
+              animationDelay: `${tile.delay}ms`,
+            }}
+          ></div>
+        );
+      })}
+
+      <style>
+        {`
+          @keyframes tileGrow {
+            from { transform: scale(0) rotate(0deg); opacity: 0; }
+            to { transform: scale(1) rotate(var(--rotation)); opacity: 1; }
+          }
+        `}
+      </style>
+    </div>
+  );
+}

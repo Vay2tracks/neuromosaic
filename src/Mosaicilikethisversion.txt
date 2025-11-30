@@ -1,0 +1,64 @@
+import React from "react";
+import { motion, AnimatePresence } from "framer-motion";
+
+const shapes = ["square", "rectangle", "circle", "triangle"];
+
+export default function Mosaic({ tiles }) {
+  // Sort tiles by confidence for better layering (higher intensity on top)
+  const sortedTiles = [...tiles].sort((a, b) => b.confidence - a.confidence);
+
+  // Generate positions in a pseudo-random grid but overlapping
+  const positions = sortedTiles.map((tile, i) => {
+    const x = Math.random() * 400 - 200; // spread horizontally
+    const y = Math.random() * 400 - 200; // spread vertically
+    return { x, y };
+  });
+
+  return (
+    <div className="relative w-full max-w-4xl h-[500px] flex justify-center items-center border-4 border-gray-700 rounded-xl overflow-hidden bg-gray-900">
+      <AnimatePresence>
+        {sortedTiles.map((tile, i) => {
+          const px = 20 + tile.confidence * 40; // size by intensity
+          const shape = shapes[i % shapes.length];
+
+          const clipPath =
+            shape === "circle"
+              ? "circle(50% at 50% 50%)"
+              : shape === "triangle"
+              ? "polygon(50% 0%, 0% 100%, 100% 100%)"
+              : shape === "rectangle"
+              ? "inset(0% round 8%)"
+              : "none";
+
+          const boxShadow = `-3px -3px 6px rgba(255,255,255,0.2), 3px 3px 6px rgba(0,0,0,0.4)`;
+
+          const rotate = Math.random() * 20 - 10;
+
+          return (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, scale: 0, x: 0, y: 0 }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                x: positions[i].x,
+                y: positions[i].y,
+                rotate,
+              }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.7, delay: i * 0.02 }}
+              style={{
+                width: px,
+                height: px,
+                backgroundColor: tile.color,
+                clipPath,
+                boxShadow,
+                position: "absolute",
+              }}
+            ></motion.div>
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
+}

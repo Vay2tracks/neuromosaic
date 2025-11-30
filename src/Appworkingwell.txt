@@ -1,0 +1,85 @@
+import React, { useState, useRef } from "react";
+import { analyzeEmotion } from "./emotionModel";
+import { emotionColors } from "./emotionColors";
+import Mosaic from "./Mosaic";
+import * as htmlToImage from "html-to-image";
+
+function App() {
+  const [text, setText] = useState("");
+  const [tiles, setTiles] = useState([]);
+  const mosaicRef = useRef();
+
+  async function handleAnalyze() {
+    if (!text) return;
+
+    const result = await analyzeEmotion(text);
+    if (!result) return;
+
+    const newTiles = result.map((r) => ({
+      emotion: r.label,
+      confidence: r.score,
+      color: emotionColors[r.label],
+    }));
+
+    setTiles([...tiles, ...newTiles]);
+    setText("");
+  }
+
+  async function handleExport() {
+    if (!mosaicRef.current) return;
+
+    const dataUrl = await htmlToImage.toPng(mosaicRef.current);
+    const link = document.createElement("a");
+    link.download = "mosaic.png";
+    link.href = dataUrl;
+    link.click();
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-white p-6 flex flex-col items-center">
+      <h1 className="text-4xl font-bold mb-6">NeuroMosaic</h1>
+
+      <textarea
+        className="w-full max-w-xl p-3 mb-4 rounded bg-gray-800 text-white"
+        rows="4"
+        placeholder="How are you feeling today?"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      ></textarea>
+
+      <button
+        onClick={handleAnalyze}
+        className="w-full max-w-xl p-3 mb-6 bg-cyan-500 hover:bg-cyan-600 rounded font-semibold"
+      >
+        Add to Mosaic
+      </button>
+
+      <button
+        onClick={handleExport}
+        className="w-full max-w-xl p-3 mb-6 bg-green-500 hover:bg-green-600 rounded font-semibold"
+      >
+        Export as PNG
+      </button>
+
+      {/* Legend */}
+      <div className="flex flex-wrap justify-center gap-4 mb-6">
+        {Object.entries(emotionColors).map(([emotion, color]) => (
+          <div key={emotion} className="flex items-center gap-2">
+            <div
+              className="w-5 h-5 rounded-full border border-white"
+              style={{ backgroundColor: color }}
+            ></div>
+            <span className="text-white text-sm capitalize">{emotion}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Mosaic */}
+      <div ref={mosaicRef} className="p-4 bg-gray-800 rounded-md">
+        <Mosaic tiles={tiles} />
+      </div>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,233 @@
+// src/App.js
+import React, { useState } from "react";
+import analyzeEmotion from "./emotionModel";
+import { emotionColors } from "./emotionColors";
+import Mosaic from "./Mosaic";
+import { toPng } from "html-to-image";
+
+export default function App() {
+  const [text, setText] = useState("");
+  const [tiles, setTiles] = useState([]); // each tile: { id, emotion, score, color, confidence }
+  const [interpretation, setInterpretation] = useState("");
+  const [message, setMessage] = useState("");
+
+  // helper to create unique id
+  function makeId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  async function handleAddToMosaic() {
+    setMessage("");
+    if (!text || text.trim().length === 0) {
+      setMessage("Please write a short story or sentence first.");
+      return;
+    }
+    const result = await analyzeEmotion(text);
+    if (!result || result.length === 0) {
+      setMessage("No emotions detected. Try rephrasing.");
+      return;
+    }
+
+    const newTiles = result.map((r) => {
+      const id = makeId();
+      const score = r.score ?? 0.5;
+      return {
+        id,
+        emotion: r.label,
+        score,
+        confidence: score, // alias for mosaic
+        color: emotionColors[r.label] || "#bdbdbd",
+      };
+    });
+
+    console.debug("Adding tiles:", newTiles);
+    setTiles((prev) => [...prev, ...newTiles]);
+    setText("");
+    setInterpretation("");
+    setMessage("Mosaic updated.");
+  }
+
+  // Interpret current tiles (does NOT replace mosaic)
+  function handleInterpret() {
+    setMessage("");
+    if (!tiles || tiles.length === 0) {
+      setMessage("No tiles present. Add a story first or use Load Example.");
+      setInterpretation("");
+      return;
+    }
+    computeAndSetInterpretation(tiles, ""); // pass empty sourceText -> will fallback to tile order
+  }
+
+  // Option: interpret by replacing mosaic with analysis of text (keeps original behavior)
+  async function handleInterpretReplace() {
+    setMessage("");
+    if (!text || text.trim().length === 0) {
+      setMessage("Please write a short story to interpret.");
+      return;
+    }
+    const result = await analyzeEmotion(text);
+    if (!result || result.length === 0) {
+      setMessage("No emotions detected. Try rephrasing.");
+      return;
+    }
+    const newTiles = result.map((r) => {
+      const id = makeId();
+      const score = r.score ?? 0.5;
+      return {
+        id,
+        emotion: r.label,
+        score,
+        confidence: score,
+        color: emotionColors[r.label] || "#bdbdbd",
+      };
+    });
+    setTiles(newTiles);
+    computeAndSetInterpretation(newTiles, text);
+    setText("");
+  }
+
+  function computeAndSetInterpretation(tileList, sourceText) {
+    if (!tileList || tileList.length === 0) {
+      setInterpretation("");
+      return;
+    }
+
+    // counts
+    const counts = {};
+    tileList.forEach((t) => (counts[t.emotion] = (counts[t.emotion] || 0) + 1));
+
+    // dominant emotion by count (tie -> highest avg score)
+    let dominant = null;
+    let maxCount = 0;
+    Object.entries(counts).forEach(([emotion, count]) => {
+      if (count > maxCount) {
+        dominant = emotion;
+        maxCount = count;
+      } else if (count === maxCount && dominant) {
+        // tie-breaker: compare avg score
+        const aAvg =
+          tileList.filter((t) => t.emotion === dominant).reduce((s, t) => s + (t.score || 0), 0) /
+            (tileList.filter((t) => t.emotion === dominant).length || 1);
+        const bAvg =
+          tileList.filter((t) => t.emotion === emotion).reduce((s, t) => s + (t.score || 0), 0) /
+            (tileList.filter((t) => t.emotion === emotion).length || 1);
+        if (bAvg > aAvg) dominant = emotion;
+      }
+    });
+
+    // average intensity for dominant emotion
+    const domTiles = tileList.filter((t) => t.emotion === dominant);
+    const avgIntensity = domTiles.length
+      ? Math.round((domTiles.reduce((s, t) => s + (t.score || 0), 0) / domTiles.length) * 100)
+      : 0;
+
+    // palette summary
+    const palette = Object.entries(counts)
+      .map(([e, c]) => `${e} (${c})`)
+      .join(", ");
+
+    // narrative arc: attempt to use sourceText if provided; otherwise use tile order
+    let narrative = "";
+    if (sourceText && sourceText.trim().length > 0) {
+      const lower = sourceText.toLowerCase();
+      const orderSeen = [];
+      Object.keys(emotionColors).forEach((kw) => {
+        if (lower.indexOf(kw) >= 0 && !orderSeen.includes(kw)) orderSeen.push(kw);
+      });
+      narrative = orderSeen.length ? orderSeen.join(" → ") : tileList.map((t) => t.emotion).join(" → ");
+    } else {
+      // order by first appearance in tileList
+      const seen = [];
+      tileList.forEach((t) => {
+        if (!seen.includes(t.emotion)) seen.push(t.emotion);
+      });
+      narrative = seen.join(" → ");
+    }
+
+    const interp =
+      `Mosaic interpreted — export when ready.\n\n` +
+      `Psychologically, the piece is dominated by ${dominant} (${domTiles.length} tiles) with an average intensity of ${avgIntensity}%.\n\n` +
+      `Artistically, the work arranges clusters of ${palette}. The glossy highlights and subtle grout create depth and movement.\n\n` +
+      `Narrative arc: ${narrative}.`;
+
+    setInterpretation(interp);
+  }
+
+  function handleExport() {
+    const node = document.getElementById("mosaic-artwork");
+    if (!node) {
+      setMessage("Cannot find mosaic element to export.");
+      return;
+    }
+    toPng(node, { cacheBust: true })
+      .then((dataUrl) => {
+        const link = document.createElement("a");
+        link.download = "NeuroMosaic.png";
+        link.href = dataUrl;
+        link.click();
+      })
+      .catch((err) => {
+        console.error("Export failed", err);
+        setMessage("Export failed — see console.");
+      });
+  }
+
+  const example =
+    `I woke up feeling extremely joyful and excited. Later, I felt slightly anxious about a presentation, but talking to my friend made me happy and loved. In the afternoon, a sudden rain made me a bit sad, yet a rainbow surprised me and filled me with awe. By evening, I felt calm and content as I walked under the sunset, reflecting on the day.`;
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-white p-6 flex flex-col items-center">
+      <h1 className="text-4xl font-bold mb-4">NeuroMosaic — Final</h1>
+
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={4}
+        className="w-full max-w-xl p-3 mb-4 rounded bg-gray-800 text-white"
+        placeholder="Write your story or feelings..."
+      ></textarea>
+
+      <div className="flex gap-3 mb-4">
+        <button onClick={handleAddToMosaic} className="px-4 py-2 bg-cyan-500 rounded">
+          Add to Mosaic
+        </button>
+
+        {/* Interpret current mosaic (uses tiles state) */}
+        <button onClick={handleInterpret} className="px-4 py-2 bg-indigo-500 rounded">
+          Interpret Mosaic
+        </button>
+
+        {/* Optional: keep replace behavior if you want */}
+        <button onClick={handleInterpretReplace} className="px-4 py-2 bg-purple-500 rounded">
+          Interpret & Replace
+        </button>
+
+        <button onClick={() => setText(example)} className="px-4 py-2 bg-purple-500 rounded">
+          Load Example
+        </button>
+
+        <button onClick={handleExport} className="px-4 py-2 bg-green-500 rounded">
+          Export as PNG
+        </button>
+      </div>
+
+      <div className="flex flex-wrap justify-center gap-3 mb-6">
+        {Object.entries(emotionColors).map(([emotion, color]) => (
+          <div key={emotion} className="flex items-center gap-2">
+            <div style={{ backgroundColor: color }} className="w-5 h-5 rounded-full border border-white"></div>
+            <div className="text-white text-sm">{emotion}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="w-full flex justify-center mb-6">
+        <Mosaic tiles={tiles} />
+      </div>
+
+      <div className="w-full max-w-3xl bg-gray-800 p-4 rounded text-sm whitespace-pre-wrap">
+        {message && <div style={{ color: "#FFD966", marginBottom: 8 }}>{message}</div>}
+        {interpretation || "Add or interpret a story to see the analysis here."}
+      </div>
+    </div>
+  );
+}

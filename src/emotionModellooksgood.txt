@@ -1,0 +1,62 @@
+// Advanced local emotion analyzer with modifiers
+export async function analyzeEmotion(text) {
+  if (!text || !text.trim()) return [];
+
+  const t = text.toLowerCase();
+
+  // -------------------------
+  // Emotion keyword dictionary
+  // -------------------------
+  const emotionMap = {
+    joy: ["happy", "joyful", "glad", "cheerful", "delighted"],
+    happiness: ["happy", "joyful", "bright", "radiant"],
+    sadness: ["sad", "down", "upset", "depressed"],
+    anger: ["angry", "mad", "furious", "irritated"],
+    fear: ["scared", "afraid", "fearful", "terrified"],
+    surprise: ["surprised", "shocked", "amazed", "astonished"],
+    anxious: ["anxious", "nervous", "worried", "uneasy"],
+    love: ["love", "loving", "affectionate", "caring"],
+    excited: ["excited", "thrilled", "pumped"],
+    stressed: ["stressed", "overwhelmed", "tense"],
+    calm: ["calm", "peaceful", "relaxed"],
+    relaxed: ["relaxed", "chill"],
+    bored: ["bored", "uninterested"],
+    content: ["content", "satisfied"]
+  };
+
+  // -------------------------
+  // Modifier keywords
+  // -------------------------
+  const boosters = ["very", "super", "really", "extremely", "insanely", "so"];
+  const softeners = ["slightly", "a little", "a bit", "kind of", "sort of", "somewhat"];
+
+  function detectIntensity(phrase) {
+    let score = 0.5; // base score
+
+    const boosterCount = boosters.filter(b => phrase.includes(b)).length;
+    const softenerCount = softeners.filter(s => phrase.includes(s)).length;
+
+    score += boosterCount * 0.15;
+    score -= softenerCount * 0.15;
+
+    // Clamp score between 0.2 and 1
+    return Math.min(Math.max(score, 0.2), 1);
+  }
+
+  // -------------------------
+  // Actual emotion detection
+  // -------------------------
+  const results = [];
+
+  for (const [emotion, keywords] of Object.entries(emotionMap)) {
+    for (const word of keywords) {
+      if (t.includes(word)) {
+        const score = detectIntensity(t);
+        results.push({ label: emotion, score });
+        break;
+      }
+    }
+  }
+
+  return results;
+}

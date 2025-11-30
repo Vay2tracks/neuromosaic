@@ -1,0 +1,37 @@
+/* Glow theme for NeuroMosaic */
+.rainbow-glow {
+  background: linear-gradient(90deg, #0ff, #0ff 20%, #0ff 40%, #0ff 60%, #0ff 80%, #0ff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 4px #0ff, 0 0 8px #0ff, 0 0 16px #0ff;
+  animation: rainbowPulse 3s ease-in-out infinite alternate;
+}
+
+@keyframes rainbowPulse {
+  0% {
+    text-shadow: 0 0 4px #0ff, 0 0 8px #0ff, 0 0 16px #0ff;
+  }
+  50% {
+    text-shadow: 0 0 8px #0ff, 0 0 16px #0ff, 0 0 32px #0ff;
+  }
+  100% {
+    text-shadow: 0 0 4px #0ff, 0 0 8px #0ff, 0 0 16px #0ff;
+  }
+}
+
+.neon-btn {
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: none;
+  background: rgba(0,255,255,0.08);
+  color: #0ff;
+  font-weight: 600;
+  box-shadow: 0 0 8px rgba(0,255,255,0.5), 0 0 14px rgba(0,255,255,0.3);
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.neon-btn:hover {
+  background: rgba(0,255,255,0.12);
+  box-shadow: 0 0 16px rgba(0,255,255,0.7), 0 0 28px rgba(0,255,255,0.5);
+}

@@ -1,0 +1,82 @@
+import React, { useState, useEffect } from "react";
+
+export default function Mosaic({ tiles }) {
+  const containerWidth = 800;
+  const containerHeight = 400; // adjust height
+  const [placedTiles, setPlacedTiles] = useState([]);
+
+  useEffect(() => {
+    const newTiles = [];
+    const grid = []; // to track occupied areas
+
+    tiles.forEach((tile) => {
+      let attempts = 0;
+      let placed = false;
+
+      while (!placed && attempts < 50) {
+        const base = 20;
+        const sizeVariation = tile.confidence * 50;
+        const width = base + sizeVariation + Math.random() * 10;
+        const height = base + sizeVariation * (0.8 + Math.random() * 0.4);
+
+        const x = Math.random() * (containerWidth - width);
+        const y = Math.random() * (containerHeight - height);
+
+        const overlaps = grid.some(
+          (t) =>
+            x < t.x + t.width &&
+            x + width > t.x &&
+            y < t.y + t.height &&
+            y + height > t.y
+        );
+
+        if (!overlaps) {
+          grid.push({ x, y, width, height });
+          newTiles.push({ ...tile, x, y, width, height, rotation: Math.random() * 30 - 15 });
+          placed = true;
+        } else {
+          attempts++;
+        }
+      }
+    });
+
+    setPlacedTiles(newTiles);
+  }, [tiles]);
+
+  return (
+    <div
+      className="relative w-full max-w-4xl min-h-[400px] bg-gray-900 p-4"
+      style={{ position: "relative" }}
+    >
+      {placedTiles.map((tile, i) => {
+        const texture = `repeating-linear-gradient(
+          45deg,
+          rgba(255,255,255,0.05),
+          rgba(255,255,255,0.05) 1px,
+          transparent 1px,
+          transparent 4px
+        )`;
+
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: tile.x,
+              top: tile.y,
+              width: tile.width,
+              height: tile.height,
+              backgroundColor: tile.color,
+              backgroundImage: texture,
+              transform: `rotate(${tile.rotation}deg)`,
+              boxShadow: "0 2px 5px rgba(0,0,0,0.5)",
+              border: "1px solid #bbb",
+              borderRadius: "2px",
+              transition: "all 0.5s ease-out",
+            }}
+          ></div>
+        );
+      })}
+    </div>
+  );
+}

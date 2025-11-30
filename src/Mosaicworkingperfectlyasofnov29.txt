@@ -1,0 +1,426 @@
+// src/Mosaic.js
+import React, { useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+
+/*
+  Mosaic.js
+  - Brain-shaped masked mosaic
+  - Animate++ entries, neon glow, hover bloom
+  - No external libs
+  - Props: tiles = [{id, emotion, score?, color?}], canvasWidth, canvasHeight
+*/
+
+const DEFAULT_WIDTH = 860;
+const DEFAULT_HEIGHT = 420;
+
+// Simple seeded random (deterministic per seed string)
+function seededRandom(seedStr) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+    h >>>= 0;
+  }
+  // scramble
+  h ^= h << 13;
+  h ^= h >>> 7;
+  h ^= h << 5;
+  return (h >>> 0) / 4294967296;
+}
+
+function clamp(v, a, b) {
+  return Math.max(a, Math.min(b, v));
+}
+
+// irregular polygon for shard-like shapes (percent-based points)
+function makeIrregularPolygon(seed, sides = 4, wobble = 0.28) {
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = (i / sides) * Math.PI * 2;
+    const r = 0.6 + (seededRandom(seed + ":r" + i) * wobble);
+    const x = 50 + Math.cos(angle) * r * 50;
+    const y = 50 + Math.sin(angle) * r * 50;
+    pts.push(`${x.toFixed(1)}% ${y.toFixed(1)}%`);
+  }
+  return `polygon(${pts.join(", ")})`;
+}
+
+// pick a shape deterministically
+function pickShape(seed) {
+  const r = seededRandom("shape:" + seed);
+  if (r < 0.18) return "circle";
+  if (r < 0.48) return "triangle";
+  if (r < 0.82) return "quad";
+  return "pentagon";
+}
+
+// Brain path (normalized to DEFAULT_WIDTH x DEFAULT_HEIGHT)
+// This path is a stylized brain silhouette — large, centered.
+// If you want a different shape later, replace this path (it should fit the viewBox).
+const BRAIN_PATH = `
+M204 56
+C166 56 120 86 96 122
+C68 160 64 208 74 246
+C46 266 36 299 36 328
+C36 363 60 395 104 408
+C110 410 118 412 126 412
+C140 412 154 406 170 398
+C176 420 198 434 224 434
+C260 434 434 434 434 434
+C476 434 494 418 506 398
+C522 406 536 412 550 412
+C558 412 566 410 572 408
+C616 395 640 363 640 328
+C640 299 630 266 602 246
+C612 208 608 160 580 122
+C556 86 510 56 472 56
+C444 56 420 70 406 94
+C396 114 364 120 342 106
+C324 94 316 76 300 60
+C276 40 236 32 204 56
+Z
+`;
+// The BRAIN_PATH coordinates assume a viewBox of about 700x460-ish — we scale below to canvas dims
+
+// Helper: build a scaled Path2D we can use with canvas isPointInPath
+function buildPath2DForCanvas(pathStr, scaleX = 1, scaleY = 1, translateX = 0, translateY = 0) {
+  // Convert the path string into a Path2D, applying scale/translate via setTransform on ctx when drawing.
+  // Path2D accepts the original path; we'll rely on transform when drawing on the offscreen canvas.
+  return new Path2D(pathStr);
+}
+
+// Place tiles by sampling points that are inside the brain path, with seeded randomness
+function placeTilesInShape(tiles, canvasW, canvasH) {
+  if (!tiles || tiles.length === 0) return [];
+
+  // We'll draw the brain path on an offscreen canvas sized to canvasW x canvasH and use isPointInPath
+  const off = document.createElement("canvas");
+  off.width = Math.max(200, Math.round(canvasW));
+  off.height = Math.max(120, Math.round(canvasH));
+  const ctx = off.getContext("2d");
+
+  // compute scale to fit brain path's raw coord system into canvas
+  // rough bounds from the path above: x ~ [36..640], y ~ [32..434]
+  const RAW_MIN_X = 36;
+  const RAW_MIN_Y = 32;
+  const RAW_MAX_X = 640;
+  const RAW_MAX_Y = 434;
+  const rawW = RAW_MAX_X - RAW_MIN_X;
+  const rawH = RAW_MAX_Y - RAW_MIN_Y;
+
+  const padding = Math.min(canvasW, canvasH) * 0.06; // keep tiles away from very edge
+  const targetW = canvasW - padding * 2;
+  const targetH = canvasH - padding * 2;
+  const scale = Math.min(targetW / rawW, targetH / rawH);
+  const tx = padding - RAW_MIN_X * scale + (canvasW - padding * 2 - rawW * scale) / 2;
+  const ty = padding - RAW_MIN_Y * scale + (canvasH - padding * 2 - rawH * scale) / 2;
+
+  // draw path into offscreen canvas
+  ctx.clearRect(0, 0, off.width, off.height);
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, tx, ty); // scale & translate
+  const p = new Path2D(BRAIN_PATH);
+  ctx.fillStyle = "#fff";
+  ctx.fill(p);
+  ctx.restore();
+
+  // For deterministic placement per tile (so repeated renders keep positions), sample with seededRandom
+  const placed = tiles.map((tile, idx) => {
+    const seed = tile.id || `${tile.emotion}-${idx}-${Math.round((tile.score ?? 0.5) * 100)}`;
+    const conf = clamp(tile.score ?? tile.confidence ?? 0.5, 0, 1);
+    const base = Math.round(26 + conf * 52); // size base: 26..78
+    const shape = pickShape(seed);
+    const w = Math.round(shape === "rectangle" ? base * 1.35 : base);
+    const h = base;
+
+    // Attempt to find a valid point inside the shape with deterministic tries
+    let attempt = 0;
+    let foundX = null;
+    let foundY = null;
+    // Use seededRandom variations to probe points
+    while (attempt < 60) {
+      const r1 = seededRandom(`${seed}:px:${attempt}`);
+      const r2 = seededRandom(`${seed}:py:${attempt}`);
+      // candidate in canvas coordinates considering shape size so it doesn't clip outside mask
+      const cx = Math.floor((padding + (canvasW - padding * 2 - w) * r1) + w / 2);
+      const cy = Math.floor((padding + (canvasH - padding * 2 - h) * r2) + h / 2);
+      // test using offscreen ctx.isPointInPath (we drew path to same coordinate system)
+      // Convert circle point to raw canvas coordinates used in offscreen canvas (same as canvasW/canvasH scale used above)
+      if (ctx.isPointInPath(p, (cx - tx) / scale + RAW_MIN_X, (cy - ty) / scale + RAW_MIN_Y)) {
+        // NOTE: isPointInPath requires coordinates in same coordinate system used when drawing Path2D.
+        // However we used Path2D(BRAIN_PATH) drawn with transform (scale, tx, ty).
+        // Instead we can use isPointInPath on ctx with transformed path using same transform:
+        // Simpler: perform manual check by mapping back to offscreen canvas coordinates and using ctx.isPointInPath on the saved path.
+      }
+      // The above check is not reliable because of context transform. We'll instead compute by mapping the candidate point back and using ctx.isPointInPath after saving transform:
+      // Map candidate to the raw path coordinate space:
+      const mappedX = (cx - tx) / scale;
+      const mappedY = (cy - ty) / scale;
+      // Use ctx.isPointInPath with the original path (Path2D) in the raw coordinate space:
+      if (ctx.isPointInPath(p, mappedX, mappedY)) {
+        foundX = cx - Math.round(w / 2);
+        foundY = cy - Math.round(h / 2);
+        break;
+      }
+      attempt += 1;
+    }
+
+    // fallback: if not found, just center inside bounding area
+    if (foundX === null) {
+      foundX = Math.round(canvasW / 2 - w / 2 + (seededRandom(seed + ":fallbackx") - 0.5) * 60);
+      foundY = Math.round(canvasH / 2 - h / 2 + (seededRandom(seed + ":fallbacky") - 0.5) * 40);
+    }
+
+    const rotation = (seededRandom("rot:" + seed) - 0.5) * 28;
+
+    return {
+      ...tile,
+      id: seed,
+      x: foundX,
+      y: foundY,
+      width: w,
+      height: h,
+      rotation,
+      shape,
+      color: tile.color || "#a6a6a6",
+      conf,
+      seed,
+    };
+  });
+
+  // depth: draw larger tiles behind
+  placed.sort((a, b) => (b.width + b.height) / 2 - (a.width + a.height) / 2);
+  return placed;
+}
+
+export default function Mosaic({ tiles = [], canvasWidth = DEFAULT_WIDTH, canvasHeight = DEFAULT_HEIGHT }) {
+  const placed = useMemo(() => placeTilesInShape(tiles, canvasWidth, canvasHeight), [tiles, canvasWidth, canvasHeight]);
+
+  const variants = {
+    hidden: (t) => {
+      const ex = (seededRandom("entryX:" + t.id) - 0.5) * (canvasWidth * 1.6);
+      const ey = -120 - seededRandom("entryY:" + t.id) * 260;
+      return {
+        opacity: 0,
+        scale: 0.12,
+        x: ex - t.x,
+        y: ey - t.y,
+        rotate: t.rotation + (seededRandom("entryR:" + t.id) - 0.5) * 140,
+      };
+    },
+    visible: (t) => ({
+      opacity: 1,
+      scale: 1,
+      x: 0,
+      y: 0,
+      rotate: t.rotation,
+      transition: {
+        type: "spring",
+        stiffness: 420,
+        damping: 22,
+        mass: 0.6,
+        duration: 0.44,
+        delay: seededRandom("delay:" + t.id) * 0.28,
+      },
+    }),
+    exit: { opacity: 0, scale: 0.2, transition: { duration: 0.22 } },
+  };
+
+  // SVG neon filter id
+  const NEON_ID = "neo-glow-filter";
+
+  return (
+    <div style={{ width: canvasWidth + 36, display: "flex", justifyContent: "center" }}>
+      <div
+        id="mosaic-artwork"
+        style={{
+          width: canvasWidth + 36,
+          height: canvasHeight + 36,
+          padding: 12,
+          borderRadius: 14,
+          background: "linear-gradient(180deg,#060707,#0b0b0b)",
+          boxShadow: "0 38px 100px rgba(0,0,0,0.8), inset 0 3px 10px rgba(255,255,255,0.02)",
+          border: "10px solid rgba(10, 10, 12, 0.95)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          filter: "drop-shadow(0 18px 60px rgba(0,200,255,0.08))", // ambient glow
+        }}
+      >
+        <svg
+          id="mosaic-canvas"
+          width={canvasWidth}
+          height={canvasHeight}
+          viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+          style={{
+            display: "block",
+            background: "#000",
+            borderRadius: 8,
+            overflow: "visible",
+            boxShadow: "inset 0 3px 12px rgba(255,255,255,0.02)",
+          }}
+        >
+          <defs>
+            {/* neon glow filter */}
+            <filter id={NEON_ID} x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="6" result="blur1" />
+              <feGaussianBlur stdDeviation="14" result="blur2" />
+              <feMerge>
+                <feMergeNode in="blur1" />
+                <feMergeNode in="blur2" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            {/* brain clip path: we scale the raw brain path into the SVG viewport using preserveAspectRatio */}
+            <clipPath id="brain-clip">
+              {/* Draw the raw brain path but scaled to fit the viewport using an SVG-inner transform */}
+              <path
+                d={BRAIN_PATH}
+                transform={(() => {
+                  // compute transform string to scale path bounding box into current svg viewport
+                  const RAW_MIN_X = 36;
+                  const RAW_MIN_Y = 32;
+                  const RAW_MAX_X = 640;
+                  const RAW_MAX_Y = 434;
+                  const rawW = RAW_MAX_X - RAW_MIN_X;
+                  const rawH = RAW_MAX_Y - RAW_MIN_Y;
+                  const padding = Math.min(canvasWidth, canvasHeight) * 0.06;
+                  const targetW = canvasWidth - padding * 2;
+                  const targetH = canvasHeight - padding * 2;
+                  const scale = Math.min(targetW / rawW, targetH / rawH);
+                  const tx = padding - RAW_MIN_X * scale + (canvasWidth - padding * 2 - rawW * scale) / 2;
+                  const ty = padding - RAW_MIN_Y * scale + (canvasHeight - padding * 2 - rawH * scale) / 2;
+                  return `translate(${tx},${ty}) scale(${scale})`;
+                })()}
+              />
+            </clipPath>
+          </defs>
+
+          {/* subtle highlight overlay to make tiles gleam */}
+          <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="transparent" />
+
+          {/* center group clipped by brain shape — all tiles render inside it */}
+          <g clipPath="url(#brain-clip)">
+            <AnimatePresence>
+              {placed.map((t, i) => {
+                // shape rendering:
+                const finalW = Math.max(8, t.width);
+                const finalH = Math.max(8, t.height);
+                const cx = t.x + Math.round(finalW / 2);
+                const cy = t.y + Math.round(finalH / 2);
+
+                // make a polygon points string for irregular polygons (for clipPath-like shard)
+                const sides = t.shape === "triangle" ? 3 : t.shape === "quad" ? 4 : t.shape === "pentagon" ? 5 : 0;
+                const polyPoints = (() => {
+                  if (!sides) return "";
+                  const pts = [];
+                  for (let s = 0; s < sides; s++) {
+                    const ang = (s / sides) * Math.PI * 2;
+                    const r = Math.min(finalW, finalH) * (0.38 + seededRandom(t.seed + ":p" + s) * 0.4);
+                    const x = cx + Math.cos(ang) * r;
+                    const y = cy + Math.sin(ang) * r;
+                    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+                  }
+                  return pts.join(" ");
+                })();
+
+                // glow color derived from tile.color (we add opacity in css)
+                const glowColor = t.color || "#a6a6a6";
+
+                // SVG elements: use motion.g to animate position/rotation/scale
+                return (
+                  <motion.g
+                    key={t.id}
+                    custom={t}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    variants={variants}
+                    transform={`translate(${t.x}, ${t.y})`}
+                    style={{ transformOrigin: `${t.x + finalW / 2}px ${t.y + finalH / 2}px` }}
+                  >
+                    {/* For circle use <circle>. For polygons, draw polygon (irregular shard). */}
+                    {t.shape === "circle" ? (
+                      <motion.g
+                        whileHover={{ scale: 1.06 }}
+                        style={{ cursor: "default" }}
+                      >
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={Math.max(finalW, finalH) / 2}
+                          fill={t.color}
+                          stroke="rgba(255,255,255,0.06)"
+                          strokeWidth="1"
+                          filter={`url(#${NEON_ID})`}
+                          style={{ transition: "filter .18s ease" }}
+                        />
+                        {/* subtle outer colored glow using stroke + opacity */}
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={Math.max(finalW, finalH) / 2 + 2}
+                          fill="none"
+                          stroke={glowColor}
+                          strokeOpacity={0.14}
+                          strokeWidth="8"
+                          pointerEvents="none"
+                          style={{ mixBlendMode: "screen" }}
+                        />
+                      </motion.g>
+                    ) : (
+                      <motion.g whileHover={{ scale: 1.06 }} style={{ cursor: "default" }}>
+                        {/* irregular polygon / shard */}
+                        <polygon
+                          points={polyPoints}
+                          fill={t.color}
+                          stroke="rgba(255,255,255,0.06)"
+                          strokeWidth="0.9"
+                          filter={`url(#${NEON_ID})`}
+                          style={{ transition: "filter .18s ease" }}
+                        />
+                        {/* colored bloom layer (larger, low-opacity) */}
+                        <polygon
+                          points={polyPoints}
+                          fill={t.color}
+                          opacity={0.14}
+                          style={{ filter: `url(#${NEON_ID})`, mixBlendMode: "screen" }}
+                          pointerEvents="none"
+                        />
+                      </motion.g>
+                    )}
+                  </motion.g>
+                );
+              })}
+            </AnimatePresence>
+          </g>
+
+          {/* Brain outline (thin luminous stroke) */}
+          <path
+            d={BRAIN_PATH}
+            transform={(() => {
+              const RAW_MIN_X = 36;
+              const RAW_MIN_Y = 32;
+              const RAW_MAX_X = 640;
+              const RAW_MAX_Y = 434;
+              const rawW = RAW_MAX_X - RAW_MIN_X;
+              const rawH = RAW_MAX_Y - RAW_MIN_Y;
+              const padding = Math.min(canvasWidth, canvasHeight) * 0.06;
+              const targetW = canvasWidth - padding * 2;
+              const targetH = canvasHeight - padding * 2;
+              const scale = Math.min(targetW / rawW, targetH / rawH);
+              const tx = padding - RAW_MIN_X * scale + (canvasWidth - padding * 2 - rawW * scale) / 2;
+              const ty = padding - RAW_MIN_Y * scale + (canvasHeight - padding * 2 - rawH * scale) / 2;
+              return `translate(${tx},${ty}) scale(${scale})`;
+            })()}
+            fill="none"
+            stroke="rgba(0,220,255,0.08)"
+            strokeWidth="6"
+            style={{ filter: "drop-shadow(0 0 20px rgba(0,200,255,0.06))", pointerEvents: "none" }}
+          />
+        </svg>
+      </div>
+    </div>
+  );
+}

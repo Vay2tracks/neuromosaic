@@ -1,0 +1,88 @@
+import React, { useState } from "react";
+import { analyzeEmotion } from "./emotionModel";
+import { emotionColors } from "./emotionColors";
+import Mosaic from "./Mosaic";
+import * as htmlToImage from "html-to-image";
+
+function App() {
+  const [text, setText] = useState("");
+  const [tiles, setTiles] = useState([]);
+
+  async function handleAnalyze() {
+  if (!text.trim()) return;
+
+  const results = await analyzeEmotion(text);
+  if (!results?.length) return;
+
+  // If multiple emotions, merge into one tile with multiple colors
+  const blendedTile = {
+    colors: results.map(r => ({
+      color: emotionColors[r.label] || "#ccc",
+      confidence: Math.min(Math.max(r.score, 0.2), 1)
+    })),
+    confidence: Math.max(...results.map(r => Math.min(Math.max(r.score, 0.2), 1)))
+  };
+
+  setTiles(prev => [...prev, blendedTile]);
+  setText("");
+}
+
+  async function exportImage() {
+    const node = document.getElementById("mosaic-output");
+    if (!node) return;
+
+    const dataUrl = await htmlToImage.toPng(node);
+    const link = document.createElement("a");
+    link.download = "mosaic.png";
+    link.href = dataUrl;
+    link.click();
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-white p-6 flex flex-col items-center">
+      <h1 className="text-4xl font-bold mb-4">NeuroMosaic</h1>
+
+      <textarea
+        className="w-full max-w-xl p-3 mb-4 rounded bg-gray-800 text-white"
+        rows="4"
+        placeholder="How are you feeling today?"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      ></textarea>
+
+      <button
+        onClick={handleAnalyze}
+        className="w-full max-w-xl p-3 mb-4 bg-cyan-500 hover:bg-cyan-600 rounded font-semibold"
+      >
+        Add to Mosaic
+      </button>
+
+      <button
+        onClick={exportImage}
+        className="w-full max-w-xl p-3 mb-4 bg-green-600 hover:bg-green-700 rounded font-semibold"
+      >
+        Export as PNG
+      </button>
+
+      {/* Emotion legend */}
+      <div className="flex flex-wrap justify-center gap-3 mb-4">
+        {Object.entries(emotionColors).map(([emotion, color]) => (
+          <div key={emotion} className="flex items-center gap-1">
+            <div
+              style={{ backgroundColor: color }}
+              className="w-4 h-4 rounded-full border border-white"
+            ></div>
+            <span className="text-sm">{emotion}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Mosaic */}
+      <div id="mosaic-output" className="w-full flex justify-center">
+        <Mosaic tiles={tiles} />
+      </div>
+    </div>
+  );
+}
+
+export default App;

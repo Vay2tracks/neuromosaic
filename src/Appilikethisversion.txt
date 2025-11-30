@@ -1,0 +1,148 @@
+import React, { useState, useRef } from "react";
+import Mosaic from "./Mosaic";
+import { analyzeEmotion } from "./emotionModel";
+import { emotionColors } from "./emotionColors";
+import { toPng } from "html-to-image";
+
+function App() {
+  const [text, setText] = useState("");
+  const [tiles, setTiles] = useState([]);
+  const [interpretation, setInterpretation] = useState(null);
+  const mosaicRef = useRef(null);
+
+  async function handleAnalyze() {
+    if (!text) return;
+
+    const result = await analyzeEmotion(text);
+    if (!result || result.length === 0) return;
+
+    const newTiles = result.map((r) => ({
+      emotion: r.label,
+      confidence: Math.min(r.score, 1), // ensure 0-1
+      color: emotionColors[r.label] || "#eee",
+    }));
+
+    setTiles([...tiles, ...newTiles]);
+    setText("");
+  }
+
+  function handleInterpret() {
+    if (!tiles.length) return;
+
+    // Count tiles per emotion
+    const counts = {};
+    let totalConfidence = 0;
+    tiles.forEach((t) => {
+      counts[t.emotion] = (counts[t.emotion] || 0) + 1;
+      totalConfidence += t.confidence;
+    });
+
+    const dominantEmotion = Object.entries(counts).sort(
+      (a, b) => b[1] - a[1]
+    )[0][0];
+
+    const avgIntensity = Math.round((totalConfidence / tiles.length) * 100);
+
+    // Prepare clusters text
+    const clustersText = Object.entries(counts)
+      .map(([emotion, count]) => `${emotion} (${count})`)
+      .join(", ");
+
+    // Prepare narrative arc
+    const narrative = tiles.map((t) => t.emotion).join(" → ");
+
+    setInterpretation({
+      dominantEmotion,
+      avgIntensity,
+      clustersText,
+      narrative,
+    });
+  }
+
+  function handleExport() {
+    if (!mosaicRef.current) return;
+
+    toPng(mosaicRef.current)
+      .then((dataUrl) => {
+        const link = document.createElement("a");
+        link.download = "neuro_mosaic.png";
+        link.href = dataUrl;
+        link.click();
+      })
+      .catch((err) => console.error("Export failed:", err));
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-white p-6 flex flex-col items-center">
+      <h1 className="text-4xl font-bold mb-6">NeuroMosaic</h1>
+
+      <textarea
+        className="w-full max-w-xl p-3 mb-4 rounded bg-gray-800 text-white"
+        rows="4"
+        placeholder="How are you feeling today?"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      ></textarea>
+
+      <div className="flex flex-col sm:flex-row gap-3 mb-6 w-full max-w-xl">
+        <button
+          onClick={handleAnalyze}
+          className="flex-1 p-3 bg-cyan-500 hover:bg-cyan-600 rounded font-semibold"
+        >
+          Add to Mosaic
+        </button>
+        <button
+          onClick={handleInterpret}
+          className="flex-1 p-3 bg-green-500 hover:bg-green-600 rounded font-semibold"
+        >
+          Interpret Mosaic
+        </button>
+        <button
+          onClick={handleExport}
+          className="flex-1 p-3 bg-yellow-500 hover:bg-yellow-600 rounded font-semibold"
+        >
+          Export as PNG
+        </button>
+      </div>
+
+      {/* Legends */}
+      <div className="flex flex-wrap justify-center gap-3 mb-6">
+        {Object.entries(emotionColors).map(([emotion, color]) => (
+          <div key={emotion} className="flex items-center gap-1">
+            <div
+              style={{ backgroundColor: color }}
+              className="w-5 h-5 rounded-full border border-white"
+            ></div>
+            <span className="text-white text-sm">{emotion}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Mosaic grid */}
+      <div ref={mosaicRef} className="w-full flex justify-center mb-6">
+        <Mosaic tiles={tiles} />
+      </div>
+
+      {/* Interpretation */}
+      {interpretation && (
+        <div className="bg-gray-800 p-4 rounded w-full max-w-xl">
+          <h2 className="text-lg font-bold mb-2">Mosaic interpreted — export when ready</h2>
+          <p>
+            <strong>Dominant emotion:</strong> {interpretation.dominantEmotion}
+          </p>
+          <p>
+            <strong>Average intensity:</strong> {interpretation.avgIntensity}%
+          </p>
+          <p>
+            <strong>Emotion clusters:</strong> {interpretation.clustersText}
+          </p>
+          <p>
+            <strong>Narrative arc:</strong> {interpretation.narrative}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
